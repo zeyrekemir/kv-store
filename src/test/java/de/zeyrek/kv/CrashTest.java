@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -152,29 +151,31 @@ class CrashTest {
     /** Kills a real process while it writes. Every change it had confirmed must be there. */
     @Test
     void survivesAKilledProcess() throws Exception {
+        Path data = directory.resolve("data");
         for (int round = 0; round < 3; round++) {
+            Path output = directory.resolve("output" + round);
             Process process = new ProcessBuilder(
                     Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-cp", System.getProperty("java.class.path"), Writer.class.getName(), directory.toString(), "" + round)
-                    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
-            int confirmed = -1;
-            try (BufferedReader output = process.inputReader()) {
-                String line;
-                while ((line = output.readLine()) != null) {
-                    confirmed = Integer.parseInt(line);
-                    if (confirmed == 300) {
-                        process.destroyForcibly();
-                    }
-                }
+                    "-cp", System.getProperty("java.class.path"), Writer.class.getName(), data.toString(), "" + round)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(output.toFile()).start();
+            while (process.isAlive() && confirmed(output) < 300) {
+                Thread.sleep(5);
             }
-            process.waitFor();
+            process.destroyForcibly().waitFor();
+
+            int confirmed = confirmed(output);
             assertTrue(confirmed >= 300);
-            try (KvStore store = KvStore.open(directory, SMALL)) {
-                for (int i = 0; i <= confirmed; i++) {
+            try (KvStore store = KvStore.open(data, SMALL)) {
+                for (int i = 0; i < confirmed; i++) {
                     assertEquals("" + i, get(store, "round" + round + "-" + i));
                 }
             }
         }
+    }
+
+    /** The process writes one line per confirmed change. */
+    private static int confirmed(Path output) throws IOException {
+        return (int) Files.readString(output).chars().filter(c -> c == '\n').count();
     }
 
     static final class Writer {
