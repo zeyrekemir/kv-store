@@ -2,6 +2,8 @@
 
 Eine kleine Datenbank-Engine in Java, von Grund auf geschrieben und ohne fremde Bibliotheken. Sie speichert Schlüssel und Werte auf der Festplatte und verliert auch dann nichts, wenn das Programm mitten im Schreiben abstürzt. Der Aufbau (Log-Structured Merge Tree) ist derselbe, den auch RocksDB und Cassandra verwenden.
 
+![Weg eines Schreibvorgangs und gemessene Geschwindigkeit](bilder/ueberblick.png)
+
 Das Projekt zeigt, was in einer Datenbank passiert, nachdem man `INSERT` geschrieben hat.
 
 ```java
