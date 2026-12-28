@@ -1,10 +1,10 @@
-# KV-Speicher
+# KV Store
 
-Eine kleine Datenbank-Engine in Java, von Grund auf geschrieben und ohne fremde Bibliotheken. Sie speichert Schlüssel und Werte auf der Festplatte und verliert auch dann nichts, wenn das Programm mitten im Schreiben abstürzt. Der Aufbau (Log-Structured Merge Tree) ist derselbe, den auch RocksDB und Cassandra verwenden.
+A small database engine in Java, written from scratch and without external libraries. It stores keys and values on disk and loses nothing even if the program crashes in the middle of a write. The design (log-structured merge tree) is the same one used by RocksDB and Cassandra.
 
-![KV-Speicher im Überblick](bilder/ueberblick.png)
+![KV Store at a glance](bilder/ueberblick.png)
 
-Das Projekt zeigt, was in einer Datenbank passiert, nachdem man `INSERT` geschrieben hat.
+The project shows what happens inside a database after you have written `INSERT`.
 
 ```java
 try (KvStore store = KvStore.open(Path.of("daten"))) {
@@ -14,67 +14,67 @@ try (KvStore store = KvStore.open(Path.of("daten"))) {
 }
 ```
 
-## So funktioniert es
+## How it works
 
 ```mermaid
 flowchart LR
-  W[put / delete] --> L[Protokoll auf der Festplatte]
-  L --> M[Sortierte Einträge im Speicher]
-  M -- wenn voll --> T1[Neue Tabelle]
-  T1 --> C[Zusammenführen]
-  T2[Ältere Tabellen] --> C
-  C --> T3[Eine Tabelle ohne Altlasten]
+  W[put / delete] --> L[Log on disk]
+  L --> M[Sorted entries in memory]
+  M -- when full --> T1[New table]
+  T1 --> C[Compaction]
+  T2[Older tables] --> C
+  C --> T3[One table without leftovers]
   G[get] --> M
-  G --> F[Bloom-Filter] --> T1
+  G --> F[Bloom filter] --> T1
 ```
 
-1. Jede Änderung kommt zuerst in ein Protokoll. Erst wenn sie wirklich auf der Festplatte liegt, gilt sie als gespeichert.
-2. Ist das Protokoll groß genug, werden die Einträge sortiert als Tabelle geschrieben. Eine Tabelle wird danach nie mehr verändert.
-3. Bei zu vielen Tabellen werden alle zu einer zusammengeführt. Überschriebene und gelöschte Werte fallen dabei weg.
-4. Beim Lesen sagt ein Bloom-Filter, in welchen Tabellen ein Schlüssel sicher nicht steht. Pro Tabelle wird höchstens ein Block gelesen.
+1. Every change goes into a log first. It only counts as saved once it is really on disk.
+2. When the log is large enough, the entries are written as a sorted table. A table is never changed after that.
+3. When there are too many tables, all of them are merged into one. Overwritten and deleted values are dropped.
+4. When reading, a Bloom filter tells which tables certainly do not contain a key. At most one block is read per table.
 
-## Entscheidungen
+## Decisions
 
-**Gemeinsam auf die Festplatte warten.** Das Warten auf die Festplatte ist der teuerste Schritt. Schreiben mehrere Threads gleichzeitig, erledigt einer das Warten für alle (Group Commit). Mit 64 Threads sind so rund 30-mal mehr Schreibvorgänge pro Sekunde möglich als mit einem.
+**Waiting for the disk together.** Waiting for the disk is the most expensive step. If several threads write at the same time, one of them does the waiting for all (group commit). With 64 threads this allows around 30 times more writes per second than with one.
 
-**Mehrere Dateien auf einmal wechseln.** Welche Dateien gültig sind, steht in einem Verzeichnis (`MANIFEST`), das in einem Schritt ersetzt wird. Nach einem Absturz gilt entweder der alte oder der neue Stand, nie eine Mischung.
+**Switching several files at once.** A directory file (`MANIFEST`) lists which files are valid, and it is replaced in a single step. After a crash either the old or the new state applies, never a mix.
 
-**Schäden melden statt raten.** Jeder Block hat eine Prüfsumme. Ein unvollständiger letzter Eintrag im Protokoll ist nach einem Absturz normal und wird verworfen, denn er wurde nie bestätigt. Ein Schaden mitten in den Daten führt zu einem Fehler.
+**Reporting damage instead of guessing.** Every block has a checksum. An incomplete last entry in the log is normal after a crash and is discarded, because it was never confirmed. Damage in the middle of the data leads to an error.
 
-**Nach einem Schreibfehler ist Schluss.** Schlägt das Schreiben auf die Festplatte fehl, nimmt der Speicher nichts mehr an, bis er neu geöffnet wird. Ein zweiter Versuch könnte sonst Daten bestätigen, die schon verloren sind.
+**No more writes after a write error.** If writing to disk fails, the store accepts nothing more until it is opened again. A second attempt could otherwise confirm data that is already lost.
 
 ## Tests
 
-- Zufällige Folgen von Schreiben, Löschen, Lesen und Neustarten laufen gleichzeitig gegen den Speicher und eine `TreeMap`. Beide müssen immer übereinstimmen.
-- Beim Schreiben und Zusammenführen der Tabellen wird an jedem Zwischenschritt einmal ein Absturz ausgelöst. Danach muss alles Bestätigte noch da sein.
-- Das Protokoll wird an jeder möglichen Stelle abgeschnitten.
-- In einer Tabelle wird jedes Byte einmal verändert. Jede Änderung muss auffallen.
-- Ein echter Prozess wird beim Schreiben hart beendet.
+- Random sequences of writes, deletes, reads and restarts run against the store and a `TreeMap` at the same time. Both must always match.
+- While tables are written and merged, a crash is triggered once at every intermediate step. Everything confirmed must still be there afterwards.
+- The log is cut off at every possible position.
+- Every byte of a table is changed once. Every change must be detected.
+- A real process is killed while writing.
 
-## Messwerte
+## Measurements
 
-Gemessen mit `bench` auf einem Windows-Rechner, Werte von 100 Byte, jede Änderung einzeln abgesichert. Die Daten passen in den Arbeitsspeicher, die Lesewerte zeigen also nicht die Festplatte.
+Measured with `bench` on a Windows computer, values of 100 bytes, every change secured individually. The data fits into memory, so the read figures do not show the disk.
 
-| Vorgang | pro Sekunde |
+| Operation | per second |
 |---|---|
-| Schreiben, 1 Thread | 440 |
-| Schreiben, 64 Threads | 13.700 |
-| Lesen, 1 Thread | 172.000 |
-| Lesen, 8 Threads | 128.000 |
-| Fehlenden Schlüssel suchen | 2.350.000 |
+| Write, 1 thread | 440 |
+| Write, 64 threads | 13,700 |
+| Read, 1 thread | 172,000 |
+| Read, 8 threads | 128,000 |
+| Look up a missing key | 2,350,000 |
 
-Lesen wird mit mehreren Threads nicht schneller. Der nächste Schritt wäre ein eigener Zwischenspeicher für Blöcke.
+Reading does not get faster with several threads. The next step would be a separate cache for blocks.
 
-## Grenzen
+## Limits
 
-- Das Zusammenführen läuft nicht im Hintergrund. Währenddessen warten andere Zugriffe.
-- Es gibt keine Transaktionen über mehrere Schlüssel.
-- Während eines `scan` kann niemand schreiben.
-- Ein Lernprojekt, kein Ersatz für eine erprobte Datenbank.
+- Compaction does not run in the background. Other operations wait during that time.
+- There are no transactions across several keys.
+- Nobody can write during a `scan`.
+- A learning project, not a replacement for a proven database.
 
-## Starten
+## Getting started
 
-Benötigt Java 21. Maven wird beim ersten Aufruf geladen.
+Requires Java 21. Maven is downloaded on the first run.
 
 ```
 ./mvnw package
@@ -85,4 +85,4 @@ java -jar target/kv-speicher.jar messung bench
 
 ---
 
-Mehmet Emir Zeyrek. Entwickelt mit Unterstützung von KI.
+Mehmet Emir Zeyrek. Developed with AI assistance.
