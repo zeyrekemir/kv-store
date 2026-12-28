@@ -2,12 +2,12 @@
 
 A small database engine in Java, written from scratch and without external libraries. It stores keys and values on disk and loses nothing even if the program crashes in the middle of a write. The design (log-structured merge tree) is the same one used by RocksDB and Cassandra.
 
-![KV Store at a glance](bilder/ueberblick.png)
+![KV Store at a glance](images/overview.png)
 
 The project shows what happens inside a database after you have written `INSERT`.
 
 ```java
-try (KvStore store = KvStore.open(Path.of("daten"))) {
+try (KvStore store = KvStore.open(Path.of("data"))) {
     store.put(key, value);
     Optional<byte[]> result = store.get(key);
     store.scan(from, to, (k, v) -> ...);
@@ -78,9 +78,9 @@ Requires Java 21. Maven is downloaded on the first run.
 
 ```
 ./mvnw package
-java -jar target/kv-speicher.jar daten put name Ada
-java -jar target/kv-speicher.jar daten get name
-java -jar target/kv-speicher.jar messung bench
+java -jar target/kv-store.jar data put name Ada
+java -jar target/kv-store.jar data get name
+java -jar target/kv-store.jar benchmark bench
 ```
 
 ---

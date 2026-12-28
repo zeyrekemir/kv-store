@@ -25,7 +25,7 @@ import java.util.NoSuchElementException;
 final class Table implements AutoCloseable {
 
     private static final int BLOCK_SIZE = 4096;
-    private static final long MAGIC = 0x4b56535045494348L; // "KVSPEICH"
+    private static final long MAGIC = 0x4b5653544f524531L; // "KVSTORE1"
     private static final int FOOTER = Long.BYTES + 3 * Integer.BYTES + Long.BYTES;
 
     private record Block(byte[] firstKey, long offset, int length) {
